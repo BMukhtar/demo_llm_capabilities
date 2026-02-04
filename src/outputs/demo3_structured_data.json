@@ -1,0 +1,78 @@
+{
+  "store_name": "Green Supermarket",
+  "items": [
+    {
+      "quantity": 2,
+      "name": "APPLE",
+      "price": 1.0
+    },
+    {
+      "quantity": 3,
+      "name": "BANANA",
+      "price": 1.5
+    },
+    {
+      "quantity": 2,
+      "name": "ORANGE",
+      "price": 1.2
+    },
+    {
+      "quantity": 1,
+      "name": "PEAR",
+      "price": 0.75
+    },
+    {
+      "quantity": 2,
+      "name": "GRAPES",
+      "price": 3.0
+    },
+    {
+      "quantity": 1,
+      "name": "STRAWBERRY",
+      "price": 2.5
+    },
+    {
+      "quantity": 1,
+      "name": "BLUEBERRY",
+      "price": 2.0
+    },
+    {
+      "quantity": 2,
+      "name": "KIWI",
+      "price": 1.8
+    },
+    {
+      "quantity": 1,
+      "name": "WATERMELON",
+      "price": 4.5
+    },
+    {
+      "quantity": 1,
+      "name": "LEMON",
+      "price": 0.6
+    },
+    {
+      "quantity": 1,
+      "name": "RASPBERRY",
+      "price": 3.0
+    },
+    {
+      "quantity": 1,
+      "name": "MILK",
+      "price": 1.5
+    },
+    {
+      "quantity": 1,
+      "name": "CHEESE",
+      "price": 2.8
+    },
+    {
+      "quantity": 1,
+      "name": "YOGURT",
+      "price": 1.2
+    }
+  ],
+  "total": 27.35,
+  "cash_given": 30.0,
+  "change": 2.65
+}

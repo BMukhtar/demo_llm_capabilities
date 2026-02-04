@@ -3,8 +3,8 @@ from transformers import AutoTokenizer
 # Загружаем токенизатор Qwen-VL
 tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen3-VL-235B-A22B-Instruct", trust_remote_code=True)
 
-text_en = "Net Profit"
-text_ru = "Чистая прибыль"
+text_en = "Kazakhstan"
+text_ru = "Қазақстан"
 
 tokens_en = tokenizer.encode(text_en)
 tokens_ru = tokenizer.encode(text_ru)

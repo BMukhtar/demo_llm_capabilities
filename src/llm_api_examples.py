@@ -9,11 +9,11 @@ Demonstrates Vision-Language Model capabilities:
 """
 import asyncio
 import os
-import aiohttp
 import base64
 from pathlib import Path
 from pydantic import BaseModel
 from dotenv import load_dotenv
+from openai import AsyncOpenAI
 
 load_dotenv(override=True)
 
@@ -30,7 +30,10 @@ load_dotenv(override=True)
 # OpenRouter configuration
 BASE_URL = "https://openrouter.ai/api/v1"
 API_KEY = os.getenv("API_KEY")
-MODEL = "nvidia/nemotron-nano-12b-v2-vl:free"
+MODEL = "openai/gpt-5-nano"
+
+# OpenAI client
+client = AsyncOpenAI(base_url=BASE_URL, api_key=API_KEY)
 
 # Paths
 SCRIPT_DIR = Path(__file__).parent
@@ -90,30 +93,17 @@ def save_output(path: Path, content: str):
     print(f"Saved to: {path}")
 
 
-def get_headers() -> dict:
-    """Return standard API headers"""
-    return {
-        "Authorization": f"Bearer {API_KEY}",
-        "Content-Type": "application/json"
-    }
-
-
 def load_image_base64(path: Path) -> str:
     """Load image and return base64 encoded string"""
     with open(path, "rb") as f:
         return base64.b64encode(f.read()).decode("utf-8")
 
 
-async def call_api(payload: dict) -> dict:
+async def call_api(payload: dict):
     """Make API call and return parsed response"""
-    async with aiohttp.ClientSession() as session:
-        async with session.post(
-            f"{BASE_URL}/chat/completions",
-            headers=get_headers(),
-            json=payload,
-            ssl=False
-        ) as response:
-            return await response.json()
+    result = await client.chat.completions.create(**payload)
+    print(f"DEBUG - Response: {result}")
+    return result
 
 
 def build_vision_message(text: str, base64_image: str) -> dict:
@@ -148,11 +138,11 @@ async def demo_1_text_completion():
             {"role": "user", "content": "What is the capital of France?"}
         ],
         "temperature": 0.7,
-        "max_tokens": 100
+        "max_tokens": 1500
     }
 
     result = await call_api(payload)
-    content = result["choices"][0]["message"]["content"]
+    content = result.choices[0].message.content
 
     print(f"Response: {content}")
     save_output(OUTPUT_DEMO1, content)
@@ -188,7 +178,7 @@ Use proper markdown formatting."""
     }
 
     result = await call_api(payload)
-    markdown_content = result["choices"][0]["message"]["content"]
+    markdown_content = result.choices[0].message.content
 
     print(f"Extracted Markdown:\n{markdown_content}\n")
     save_output(OUTPUT_DEMO2, markdown_content)
@@ -199,36 +189,27 @@ async def demo_3_structured_extraction():
     Demo 3: Structured Output (JSON Schema)
     ----------------------------------------
     Extract receipt data into a typed Pydantic model.
-    Demonstrates json_schema response format.
+    Uses beta.chat.completions.parse() with Pydantic response_format.
     """
     print("\n" + "=" * 60)
     print("DEMO 3: Structured Output (JSON Schema)")
     print("=" * 60)
 
     base64_image = load_image_base64(IMAGE_PATH)
-    schema = ReceiptData.model_json_schema()
 
     prompt = """Extract all receipt information into structured JSON.
 Include store name, all items with quantity/name/price, total, cash given, and change."""
 
-    payload = {
-        "model": MODEL,
-        "messages": [build_vision_message(prompt, base64_image)],
-        "temperature": 0.1,
-        "max_tokens": 1500,
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "ReceiptData",
-                "schema": schema,
-                "strict": True
-            }
-        }
-    }
+    result = await client.beta.chat.completions.parse(
+        model=MODEL,
+        messages=[build_vision_message(prompt, base64_image)],
+        temperature=0.1,
+        max_tokens=1500,
+        response_format=ReceiptData,
+    )
+    print(f"DEBUG - Response: {result}")
 
-    result = await call_api(payload)
-    content = result["choices"][0]["message"]["content"]
-    receipt = ReceiptData.model_validate_json(content)
+    receipt = result.choices[0].message.parsed
 
     print(f"Store: {receipt.store_name}")
     print(f"Items: {len(receipt.items)}")
@@ -252,7 +233,6 @@ async def demo_4_cot_math_verification():
     print("=" * 60)
 
     base64_image = load_image_base64(IMAGE_PATH)
-    schema = ReceiptAnalysisWithReasoning.model_json_schema()
 
     system_prompt = """You are a precise financial auditor assistant.
 Your task is to verify receipt calculations with meticulous attention to detail.
@@ -269,27 +249,19 @@ In your step_by_step_analysis field:
 
 Then fill in the numeric fields with your findings."""
 
-    payload = {
-        "model": MODEL,
-        "messages": [
+    result = await client.beta.chat.completions.parse(
+        model=MODEL,
+        messages=[
             {"role": "system", "content": system_prompt},
             build_vision_message(user_prompt, base64_image)
         ],
-        "temperature": 0.1,
-        "max_tokens": 2000,
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "ReceiptAnalysisWithReasoning",
-                "schema": schema,
-                "strict": True
-            }
-        }
-    }
+        temperature=0.1,
+        max_tokens=2000,
+        response_format=ReceiptAnalysisWithReasoning,
+    )
+    print(f"DEBUG - Response: {result}")
 
-    result = await call_api(payload)
-    content = result["choices"][0]["message"]["content"]
-    analysis = ReceiptAnalysisWithReasoning.model_validate_json(content)
+    analysis = result.choices[0].message.parsed
 
     print("Step-by-Step Analysis:")
     print("-" * 40)
@@ -312,9 +284,9 @@ async def main():
     print("=" * 60)
 
     await demo_1_text_completion()
-    # await demo_2_image_to_markdown()
-    # await demo_3_structured_extraction()
-    # await demo_4_cot_math_verification()
+    await demo_2_image_to_markdown()
+    await demo_3_structured_extraction()
+    await demo_4_cot_math_verification()
 
     print("\n" + "=" * 60)
     print("All demos completed!")
