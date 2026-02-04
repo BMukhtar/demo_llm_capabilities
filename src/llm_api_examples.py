@@ -173,8 +173,6 @@ Use proper markdown formatting."""
     payload = {
         "model": MODEL,
         "messages": [build_vision_message(prompt, base64_image)],
-        "temperature": 0.3,
-        "max_tokens": 1000
     }
 
     result = await call_api(payload)
@@ -256,7 +254,6 @@ Then fill in the numeric fields with your findings."""
             build_vision_message(user_prompt, base64_image)
         ],
         temperature=0.1,
-        max_tokens=2000,
         response_format=ReceiptAnalysisWithReasoning,
     )
     print(f"DEBUG - Response: {result}")
@@ -283,10 +280,10 @@ async def main():
     print("\nVLM API Demo - Vision-Language Model Capabilities")
     print("=" * 60)
 
-    await demo_1_text_completion()
+    # await demo_1_text_completion()
     await demo_2_image_to_markdown()
-    await demo_3_structured_extraction()
-    await demo_4_cot_math_verification()
+    # await demo_3_structured_extraction()
+    # await demo_4_cot_math_verification()
 
     print("\n" + "=" * 60)
     print("All demos completed!")
