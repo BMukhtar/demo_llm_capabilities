@@ -1,0 +1,3 @@
+uv sync 
+cd src
+python ...
