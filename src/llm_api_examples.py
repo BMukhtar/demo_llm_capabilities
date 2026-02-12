@@ -9,13 +9,18 @@ Demonstrates Vision-Language Model capabilities:
 """
 import asyncio
 import os
+import json
 import base64
 from pathlib import Path
+from typing import Type, TypeVar
+
+import aiohttp
 from pydantic import BaseModel
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
 
 load_dotenv(override=True)
+
+T = TypeVar("T", bound=BaseModel)
 
 
 # =============================================================================
@@ -30,10 +35,13 @@ load_dotenv(override=True)
 # OpenRouter configuration
 BASE_URL = "https://openrouter.ai/api/v1"
 API_KEY = os.getenv("API_KEY")
-MODEL = "openai/gpt-5-nano"
+MODEL = "nvidia/nemotron-nano-12b-v2-vl:free"
 
-# OpenAI client
-client = AsyncOpenAI(base_url=BASE_URL, api_key=API_KEY)
+# HTTP headers for aiohttp requests
+HEADERS = {
+    "Authorization": f"Bearer {API_KEY}",
+    "Content-Type": "application/json",
+}
 
 # Paths
 SCRIPT_DIR = Path(__file__).parent
@@ -99,11 +107,52 @@ def load_image_base64(path: Path) -> str:
         return base64.b64encode(f.read()).decode("utf-8")
 
 
-async def call_api(payload: dict):
-    """Make API call and return parsed response"""
-    result = await client.chat.completions.create(**payload)
-    print(f"DEBUG - Response: {result}")
-    return result
+def pydantic_to_json_schema(model: Type[BaseModel]) -> dict:
+    """Convert a Pydantic model to an OpenAI-compatible JSON schema response_format"""
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": model.__name__,
+            "strict": True,
+            "schema": model.model_json_schema(),
+        },
+    }
+
+
+async def call_api(payload: dict) -> dict:
+    """Make API call using aiohttp and return raw JSON response"""
+    url = f"{BASE_URL}/chat/completions"
+    async with aiohttp.ClientSession() as session:
+        async with session.post(url, headers=HEADERS, json=payload) as resp:
+            resp.raise_for_status()
+            data = await resp.json()
+    print(f"DEBUG - Response: {json.dumps(data, indent=2, ensure_ascii=False)}")
+    return data
+
+
+def get_content(response: dict) -> str:
+    """Extract assistant message content from raw API response"""
+    return response["choices"][0]["message"]["content"]
+
+
+def get_reasoning(response: dict) -> str | None:
+    """Extract reasoning/thinking content if present (provider-dependent field)"""
+    msg = response["choices"][0]["message"]
+    # Different providers use different field names
+    return msg.get("reasoning_content") or msg.get("reasoning") or None
+
+
+def parse_structured(response: dict, model: Type[T]) -> T:
+    """Parse the JSON content from API response into a Pydantic model"""
+    raw = get_content(response)
+    # Strip markdown code fences if present (```json ... ```)
+    text = raw.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else text[3:]
+        if text.endswith("```"):
+            text = text[:-3]
+        text = text.strip()
+    return model.model_validate_json(text)
 
 
 def build_vision_message(text: str, base64_image: str) -> dict:
@@ -142,7 +191,7 @@ async def demo_1_text_completion():
     }
 
     result = await call_api(payload)
-    content = result.choices[0].message.content
+    content = get_content(result)
 
     print(f"Response: {content}")
     save_output(OUTPUT_DEMO1, content)
@@ -176,7 +225,7 @@ Use proper markdown formatting."""
     }
 
     result = await call_api(payload)
-    markdown_content = result.choices[0].message.content
+    markdown_content = get_content(result)
 
     print(f"Extracted Markdown:\n{markdown_content}\n")
     save_output(OUTPUT_DEMO2, markdown_content)
@@ -198,16 +247,14 @@ async def demo_3_structured_extraction():
     prompt = """Extract all receipt information into structured JSON.
 Include store name, all items with quantity/name/price, total, cash given, and change."""
 
-    result = await client.beta.chat.completions.parse(
-        model=MODEL,
-        messages=[build_vision_message(prompt, base64_image)],
-        temperature=0.1,
-        max_tokens=1500,
-        response_format=ReceiptData,
-    )
-    print(f"DEBUG - Response: {result}")
+    payload = {
+        "model": MODEL,
+        "messages": [build_vision_message(prompt, base64_image)],
+        "response_format": pydantic_to_json_schema(ReceiptData),
+    }
 
-    receipt = result.choices[0].message.parsed
+    result = await call_api(payload)
+    receipt = parse_structured(result, ReceiptData)
 
     print(f"Store: {receipt.store_name}")
     print(f"Items: {len(receipt.items)}")
@@ -247,23 +294,32 @@ In your step_by_step_analysis field:
 
 Then fill in the numeric fields with your findings."""
 
-    result = await client.beta.chat.completions.parse(
-        model=MODEL,
-        messages=[
+    payload = {
+        "model": MODEL,
+        "messages": [
             {"role": "system", "content": system_prompt},
             build_vision_message(user_prompt, base64_image)
         ],
-        temperature=0.1,
-        response_format=ReceiptAnalysisWithReasoning,
-    )
-    print(f"DEBUG - Response: {result}")
+        "response_format": pydantic_to_json_schema(ReceiptAnalysisWithReasoning),
+    }
 
-    analysis = result.choices[0].message.parsed
+    result = await call_api(payload)
+
+    # Show reasoning trace if the model returned one
+    reasoning = get_reasoning(result)
+    if reasoning:
+        print("Reasoning Trace:")
+        print("-" * 40)
+        print(reasoning)
+        print("-" * 40 + "\n")
+
+    analysis = parse_structured(result, ReceiptAnalysisWithReasoning)
 
     print("Step-by-Step Analysis:")
     print("-" * 40)
     print(analysis.step_by_step_analysis)
     print("-" * 40)
+    # show reasoning results
     print(f"Calculated Total: ${analysis.calculated_total:.2f}")
     print(f"Receipt Total:    ${analysis.receipt_total:.2f}")
     print(f"Totals Match:     {analysis.totals_match}")
@@ -280,9 +336,9 @@ async def main():
     print("\nVLM API Demo - Vision-Language Model Capabilities")
     print("=" * 60)
 
-    await demo_1_text_completion()
-    await demo_2_image_to_markdown()
-    await demo_3_structured_extraction()
+    # await demo_1_text_completion()
+    # await demo_2_image_to_markdown()
+    # await demo_3_structured_extraction()
     await demo_4_cot_math_verification()
 
     print("\n" + "=" * 60)
